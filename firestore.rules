@@ -1,0 +1,208 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default-deny catch-all
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Reusable Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'almanzormai@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function isValidEpochMs(val) {
+      return (val is int || val is float) && val >= 1577836800000 && val <= 4102444800000;
+    }
+
+    function isValidOptionalEpochMs(val) {
+      return val == null || isValidEpochMs(val);
+    }
+
+    function isValidTimeRecord(data) {
+      return data.keys().hasAll([
+        'ownerId', 'date', 'day', 'employee', 'status', 'loginAt',
+        'break1In', 'break1Out', 'break2In', 'break2Out',
+        'break3In', 'break3Out', 'logoutAt', 'createdAt', 'updatedAt'
+      ]) &&
+      data.keys().hasOnly([
+        'ownerId', 'date', 'day', 'employee', 'status', 'loginAt',
+        'break1In', 'break1Out', 'break2In', 'break2Out',
+        'break3In', 'break3Out', 'logoutAt', 'createdAt', 'updatedAt'
+      ]) &&
+      data.ownerId is string &&
+      data.ownerId.size() >= 1 &&
+      data.ownerId.size() <= 128 &&
+      data.ownerId.matches('^[a-zA-Z0-9_\\-]+$') &&
+      (data.ownerId == request.auth.uid || isAdmin()) &&
+      data.date is string &&
+      data.date.size() == 10 &&
+      data.date.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$') &&
+      data.day is string &&
+      data.day.size() >= 6 &&
+      data.day.size() <= 9 &&
+      data.day in ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'] &&
+      data.employee is string &&
+      data.employee.size() == 4 &&
+      data.employee in ['Jhay', 'Bong'] &&
+      data.status is string &&
+      data.status.size() >= 7 &&
+      data.status.size() <= 10 &&
+      data.status in ['working', 'on_break_1', 'on_break_2', 'on_break_3', 'logged_out'] &&
+      isValidEpochMs(data.loginAt) &&
+      isValidOptionalEpochMs(data.break1In) &&
+      isValidOptionalEpochMs(data.break1Out) &&
+      isValidOptionalEpochMs(data.break2In) &&
+      isValidOptionalEpochMs(data.break2Out) &&
+      isValidOptionalEpochMs(data.break3In) &&
+      isValidOptionalEpochMs(data.break3Out) &&
+      isValidOptionalEpochMs(data.logoutAt) &&
+      data.createdAt is timestamp &&
+      data.updatedAt is timestamp;
+    }
+
+    function hasImmutableTimeRecordCore() {
+      return incoming().ownerId == existing().ownerId &&
+        incoming().date == existing().date &&
+        incoming().employee == existing().employee &&
+        incoming().createdAt == existing().createdAt &&
+        incoming().updatedAt == request.time;
+    }
+
+    // Daily Time Records (DTR) for LaLuna Grill & Cafe
+    match /timeRecords/{recordId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow list: if isVerifiedUser() &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+
+      allow create: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidTimeRecord(incoming()) &&
+        incoming().ownerId == request.auth.uid &&
+        incoming().createdAt == request.time &&
+        incoming().updatedAt == request.time &&
+        (incoming().status == 'working' || isAdmin());
+
+      allow update: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        isValidTimeRecord(incoming()) &&
+        hasImmutableTimeRecordCore() &&
+        (
+          // Admin correction override (including terminal logged_out records)
+          (
+            isAdmin() &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'day', 'status', 'loginAt',
+              'break1In', 'break1Out', 'break2In', 'break2Out',
+              'break3In', 'break3Out', 'logoutAt', 'updatedAt'
+            ])
+          ) ||
+          // Action: Start 1st Break (30 min limit)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'working' &&
+            existing().break1In == null &&
+            incoming().status == 'on_break_1' &&
+            incoming().break1In != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break1In', 'updatedAt'])
+          ) ||
+          // Action: End 1st Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'on_break_1' &&
+            existing().break1Out == null &&
+            incoming().status == 'working' &&
+            incoming().break1Out != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break1Out', 'updatedAt'])
+          ) ||
+          // Action: Start 2nd Break (1 hr limit)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'working' &&
+            existing().break2In == null &&
+            incoming().status == 'on_break_2' &&
+            incoming().break2In != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break2In', 'updatedAt'])
+          ) ||
+          // Action: End 2nd Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'on_break_2' &&
+            existing().break2Out == null &&
+            incoming().status == 'working' &&
+            incoming().break2Out != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break2Out', 'updatedAt'])
+          ) ||
+          // Action: Start 3rd Break (30 min limit)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'working' &&
+            existing().break3In == null &&
+            incoming().status == 'on_break_3' &&
+            incoming().break3In != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break3In', 'updatedAt'])
+          ) ||
+          // Action: End 3rd Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'on_break_3' &&
+            existing().break3Out == null &&
+            incoming().status == 'working' &&
+            incoming().break3Out != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break3Out', 'updatedAt'])
+          ) ||
+          // Action: Daily Log Out (Terminal State Transition)
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'working' &&
+            existing().logoutAt == null &&
+            incoming().status == 'logged_out' &&
+            incoming().logoutAt != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'logoutAt', 'updatedAt'])
+          )
+        );
+
+      allow delete: if isVerifiedUser() &&
+        isValidId(recordId) &&
+        (existing().ownerId == request.auth.uid || isAdmin());
+    }
+
+    // Read-only Admin Registry
+    match /admins/{adminId} {
+      allow get: if isVerifiedUser() &&
+        isValidId(adminId) &&
+        (request.auth.uid == adminId || isAdmin());
+
+      allow list: if isAdmin();
+
+      allow create, update, delete: if false;
+    }
+  }
+}

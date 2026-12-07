@@ -1,0 +1,138 @@
+{
+  "entities": {
+    "TimeRecord": {
+      "title": "TimeRecord",
+      "description": "A daily time record (DTR) document tracking a single shift, three scheduled breaks, and logout for an employee at LaLuna Grill & Cafe.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the authenticated cafe terminal owner."
+        },
+        "date": {
+          "type": "string",
+          "minLength": 10,
+          "maxLength": 10,
+          "pattern": "^[0-9]{4}-[0-9]{2}-[0-9]{2}$",
+          "description": "Local calendar date in YYYY-MM-DD format."
+        },
+        "day": {
+          "type": "string",
+          "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"],
+          "minLength": 6,
+          "maxLength": 9,
+          "description": "Full weekday name corresponding to the date."
+        },
+        "employee": {
+          "type": "string",
+          "enum": ["Jhay", "Bong"],
+          "minLength": 4,
+          "maxLength": 4,
+          "description": "Staff member name."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["working", "on_break_1", "on_break_2", "on_break_3", "logged_out"],
+          "minLength": 7,
+          "maxLength": 10,
+          "description": "Current shift state of the employee for this date."
+        },
+        "loginAt": {
+          "type": "number",
+          "description": "Shift login timestamp in Unix epoch milliseconds."
+        },
+        "break1In": {
+          "type": "number",
+          "description": "1st Break start timestamp in Unix epoch milliseconds, or null if not taken."
+        },
+        "break1Out": {
+          "type": "number",
+          "description": "1st Break end timestamp in Unix epoch milliseconds, or null if not finished."
+        },
+        "break2In": {
+          "type": "number",
+          "description": "2nd Break start timestamp in Unix epoch milliseconds, or null if not taken."
+        },
+        "break2Out": {
+          "type": "number",
+          "description": "2nd Break end timestamp in Unix epoch milliseconds, or null if not finished."
+        },
+        "break3In": {
+          "type": "number",
+          "description": "3rd Break start timestamp in Unix epoch milliseconds, or null if not taken."
+        },
+        "break3Out": {
+          "type": "number",
+          "description": "3rd Break end timestamp in Unix epoch milliseconds, or null if not finished."
+        },
+        "logoutAt": {
+          "type": "number",
+          "description": "Shift logout timestamp in Unix epoch milliseconds, or null if still on duty."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this record was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when this record was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "date",
+        "day",
+        "employee",
+        "status",
+        "loginAt",
+        "break1In",
+        "break1Out",
+        "break2In",
+        "break2Out",
+        "break3In",
+        "break3Out",
+        "logoutAt",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Trusted administrator marker document for elevated DTR override access.",
+      "type": "object",
+      "properties": {
+        "email": {
+          "type": "string",
+          "minLength": 5,
+          "maxLength": 254,
+          "description": "Admin email address."
+        },
+        "grantedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Timestamp when admin access was granted."
+        }
+      },
+      "required": ["email", "grantedAt"]
+    }
+  },
+  "firestore": {
+    "/timeRecords/{recordId}": {
+      "schema": {
+        "$ref": "#/entities/TimeRecord"
+      },
+      "description": "Stores daily time records (DTR) for Jhay and Bong owned by each authenticated cafe terminal."
+    },
+    "/admins/{adminId}": {
+      "schema": {
+        "$ref": "#/entities/AdminUser"
+      },
+      "description": "Read-only admin registry used to verify elevated admin privileges in security rules."
+    }
+  }
+}
