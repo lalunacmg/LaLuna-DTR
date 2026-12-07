@@ -139,7 +139,12 @@ function DtrAppShell() {
     } catch (error) {
       const msg =
         error instanceof Error ? error.message : 'Unable to sign in right now.';
-      if (msg.includes('popup-blocked')) {
+      if (msg.includes('unauthorized-domain')) {
+        const host = window.location.hostname;
+        setAuthError(
+          `Domain "${host}" is not yet authorized for Firebase Sign-In. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`
+        );
+      } else if (msg.includes('popup-blocked')) {
         setAuthError(
           'Your mobile browser blocked the Google sign-in window. Please allow popups for this site and tap Continue with Google again.'
         );
