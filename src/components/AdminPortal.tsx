@@ -37,13 +37,25 @@ import {
 } from '../lib/timeUtils';
 import { AdminRecordModal } from './AdminRecordModal';
 
+import {
+  localAdminDeleteRecord,
+  localAdminSaveRecord,
+  loadLocalRecords,
+} from '../lib/localDtrStore';
+
 interface AdminPortalProps {
-  ownerId: string;
+  ownerId: string | null;
+  storageMode: 'cloud' | 'local';
+  onLocalRecordsChange?: (records: TimeRecord[]) => void;
 }
 
 type EmployeeFilter = 'All' | EmployeeName;
 
-export function AdminPortal({ ownerId }: AdminPortalProps) {
+export function AdminPortal({
+  ownerId,
+  storageMode,
+  onLocalRecordsChange,
+}: AdminPortalProps) {
   const today = getLocalDateString();
   const [fromDate, setFromDate] = useState(getMonthStartDateString());
   const [toDate, setToDate] = useState(today);
@@ -60,12 +72,18 @@ export function AdminPortal({ ownerId }: AdminPortalProps) {
   const loadRecords = useCallback(async () => {
     setLoading(true);
     try {
-      const data = await fetchOwnerRecords(ownerId, 500);
-      setAllRecords(data);
+      if (storageMode === 'local' || !ownerId) {
+        const localData = loadLocalRecords();
+        setAllRecords(localData);
+        onLocalRecordsChange?.(localData);
+      } else {
+        const data = await fetchOwnerRecords(ownerId, 500);
+        setAllRecords(data);
+      }
     } finally {
       setLoading(false);
     }
-  }, [ownerId]);
+  }, [ownerId, storageMode, onLocalRecordsChange]);
 
   useEffect(() => {
     void loadRecords();
@@ -149,15 +167,27 @@ export function AdminPortal({ ownerId }: AdminPortalProps) {
     existing: TimeRecord | null,
     payload: AdminRecordPayload
   ) => {
-    await adminSaveRecord(ownerId, existing, payload);
-    await loadRecords();
+    if (storageMode === 'local' || !ownerId) {
+      const updated = localAdminSaveRecord(existing, payload);
+      setAllRecords(updated);
+      onLocalRecordsChange?.(updated);
+    } else {
+      await adminSaveRecord(ownerId, existing, payload);
+      await loadRecords();
+    }
     showToast(existing ? 'Record updated.' : 'New DTR record added.');
   };
 
   const handleDeleteRecord = async (recordId: string) => {
-    await adminDeleteRecord(recordId);
+    if (storageMode === 'local' || !ownerId) {
+      const updated = localAdminDeleteRecord(recordId);
+      setAllRecords(updated);
+      onLocalRecordsChange?.(updated);
+    } else {
+      await adminDeleteRecord(recordId);
+      await loadRecords();
+    }
     setConfirmDeleteId(null);
-    await loadRecords();
     showToast('Record deleted.');
   };
 

@@ -26,6 +26,13 @@ import {
   startEmployeeBreak,
 } from './lib/dtrService';
 import {
+  loadLocalRecords,
+  localClockIn,
+  localClockOut,
+  localEndBreak,
+  localStartBreak,
+} from './lib/localDtrStore';
+import {
   formatOverDuration,
   formatTimestamp12h,
   getLocalDateString,
@@ -38,6 +45,8 @@ import { TerminalAuthGate } from './components/TerminalAuthGate';
 import { AdminPinModal } from './components/AdminPinModal';
 import { AdminPortal } from './components/AdminPortal';
 
+const LOCAL_MODE_PREF_KEY = 'laluna_dtr_local_mode_enabled';
+
 interface ActionNoticeState {
   message: string;
   isAlert: boolean;
@@ -48,6 +57,13 @@ function DtrAppShell() {
   const [user, setUser] = useState<User | null>(null);
   const [authReady, setAuthReady] = useState(false);
   const [authError, setAuthError] = useState<string | null>(null);
+  const [localMode, setLocalMode] = useState<boolean>(() => {
+    try {
+      return window.localStorage.getItem(LOCAL_MODE_PREF_KEY) === 'true';
+    } catch {
+      return false;
+    }
+  });
 
   const [records, setRecords] = useState<TimeRecord[]>([]);
   const [dataLoading, setDataLoading] = useState(false);
@@ -56,6 +72,9 @@ function DtrAppShell() {
 
   const [isPinModalOpen, setIsPinModalOpen] = useState(false);
   const [isAdminView, setIsAdminView] = useState(false);
+
+  const isTerminalActive = Boolean(user) || localMode;
+  const activeStorageMode: 'cloud' | 'local' = user ? 'cloud' : 'local';
 
   useEffect(() => {
     const timer = window.setInterval(() => {
@@ -68,42 +87,59 @@ function DtrAppShell() {
     const unsubscribe = onAuthStateChanged(auth, (currentUser) => {
       setUser(currentUser);
       setAuthReady(true);
-      if (!currentUser) {
-        setRecords([]);
-        setIsAdminView(false);
+      if (currentUser) {
+        setLocalMode(false);
+        try {
+          window.localStorage.removeItem(LOCAL_MODE_PREF_KEY);
+        } catch {
+          // ignore
+        }
       }
     });
     return unsubscribe;
   }, []);
 
+  // Load records either from Firebase Firestore (Cloud Sync) or Local Device Mode
   const uid = user?.uid ?? null;
   useEffect(() => {
-    if (!authReady || !uid) return;
-    setDataLoading(true);
-    const liveQuery = query(
-      collection(db, COLLECTION_NAME),
-      where('ownerId', '==', uid),
-      limit(120)
-    );
+    if (!authReady) return;
 
-    const unsubscribe = onSnapshot(
-      liveQuery,
-      (snapshot) => {
-        const next: TimeRecord[] = [];
-        snapshot.forEach((docSnap) => {
-          next.push(mapDocToTimeRecord(docSnap.id, docSnap.data()));
-        });
-        setRecords(next);
-        setDataLoading(false);
-      },
-      (error) => {
-        setDataLoading(false);
-        handleFirestoreError(error, OperationType.LIST, COLLECTION_NAME);
-      }
-    );
+    if (uid) {
+      setDataLoading(true);
+      const liveQuery = query(
+        collection(db, COLLECTION_NAME),
+        where('ownerId', '==', uid),
+        limit(120)
+      );
 
-    return unsubscribe;
-  }, [authReady, uid]);
+      const unsubscribe = onSnapshot(
+        liveQuery,
+        (snapshot) => {
+          const next: TimeRecord[] = [];
+          snapshot.forEach((docSnap) => {
+            next.push(mapDocToTimeRecord(docSnap.id, docSnap.data()));
+          });
+          setRecords(next);
+          setDataLoading(false);
+        },
+        (error) => {
+          setDataLoading(false);
+          handleFirestoreError(error, OperationType.LIST, COLLECTION_NAME);
+        }
+      );
+
+      return unsubscribe;
+    }
+
+    if (localMode) {
+      setRecords(loadLocalRecords());
+      setDataLoading(false);
+      return;
+    }
+
+    setRecords([]);
+    setIsAdminView(false);
+  }, [authReady, uid, localMode]);
 
   const todayDateStr = getLocalDateString(now);
 
@@ -142,11 +178,11 @@ function DtrAppShell() {
       if (msg.includes('unauthorized-domain')) {
         const host = window.location.hostname;
         setAuthError(
-          `Domain "${host}" is not yet authorized for Firebase Sign-In. Add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains.`
+          `To enable Cloud Sync on "${host}", add "${host}" in Firebase Console -> Authentication -> Settings -> Authorized domains (project: southern-flame-j9z5m). Or tap "Use Local Device Mode" below to start right away.`
         );
       } else if (msg.includes('popup-blocked')) {
         setAuthError(
-          'Your mobile browser blocked the Google sign-in window. Please allow popups for this site and tap Continue with Google again.'
+          'Your mobile browser blocked the Google sign-in window. Please allow popups for this site and try again, or use Local Device Mode below.'
         );
       } else if (!msg.includes('popup-closed-by-user')) {
         setAuthError(msg);
@@ -154,17 +190,40 @@ function DtrAppShell() {
     }
   };
 
+  const handleEnableLocalMode = () => {
+    setAuthError(null);
+    setLocalMode(true);
+    try {
+      window.localStorage.setItem(LOCAL_MODE_PREF_KEY, 'true');
+    } catch {
+      // ignore
+    }
+    setRecords(loadLocalRecords());
+  };
+
   const handleSignOut = async () => {
     setIsAdminView(false);
-    await signOutUser();
+    if (user) {
+      await signOutUser();
+    }
+    setLocalMode(false);
+    try {
+      window.localStorage.removeItem(LOCAL_MODE_PREF_KEY);
+    } catch {
+      // ignore
+    }
+    setRecords([]);
   };
 
   const handleClockIn = async (employee: EmployeeName) => {
-    if (!uid) return;
     setBusyAction(`${employee}:login`);
     try {
       const actualMs = Date.now();
-      await clockInEmployee(uid, employee, actualMs);
+      if (uid) {
+        await clockInEmployee(uid, employee, actualMs);
+      } else {
+        setRecords(localClockIn(employee, actualMs));
+      }
       flashNotice(`${employee} logged in at ${formatTimestamp12h(actualMs)}`);
     } finally {
       setBusyAction(null);
@@ -178,7 +237,11 @@ function DtrAppShell() {
     setBusyAction(`${record.employee}:breakIn:${breakNum}`);
     try {
       const actualMs = Date.now();
-      await startEmployeeBreak(record, breakNum, actualMs);
+      if (uid) {
+        await startEmployeeBreak(record, breakNum, actualMs);
+      } else {
+        setRecords(localStartBreak(record.id, breakNum, actualMs));
+      }
       const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
       flashNotice(
         `${record.employee} started ${cfg?.label ?? `Break ${breakNum}`} at ${formatTimestamp12h(actualMs)}`
@@ -196,11 +259,19 @@ function DtrAppShell() {
     try {
       // Always log the exact actual timestamp when the break ends
       const actualEndMs = Date.now();
-      await endEmployeeBreak(record, breakNum, actualEndMs);
+      if (uid) {
+        await endEmployeeBreak(record, breakNum, actualEndMs);
+      } else {
+        setRecords(localEndBreak(record.id, breakNum, actualEndMs));
+      }
 
       const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
       const startMs = cfg ? record[cfg.inField] : null;
-      if (cfg && typeof startMs === 'number' && actualEndMs - startMs > cfg.limitMs) {
+      if (
+        cfg &&
+        typeof startMs === 'number' &&
+        actualEndMs - startMs > cfg.limitMs
+      ) {
         const overLabel = formatOverDuration(actualEndMs - startMs - cfg.limitMs);
         flashNotice(
           `${record.employee} ended ${cfg.label} at ${formatTimestamp12h(actualEndMs)} · OVERBREAK (${overLabel})`,
@@ -220,7 +291,11 @@ function DtrAppShell() {
     setBusyAction(`${record.employee}:logout`);
     try {
       const actualMs = Date.now();
-      await clockOutEmployee(record, actualMs);
+      if (uid) {
+        await clockOutEmployee(record, actualMs);
+      } else {
+        setRecords(localClockOut(record.id, actualMs));
+      }
       flashNotice(`${record.employee} logged out at ${formatTimestamp12h(actualMs)}`);
     } finally {
       setBusyAction(null);
@@ -231,7 +306,7 @@ function DtrAppShell() {
     <div className="min-h-[100dvh] bg-[#070708] text-[#FAFAFA]">
       <TopBar
         isAdminView={isAdminView}
-        isAuthenticated={Boolean(user)}
+        isAuthenticated={isTerminalActive}
         onAdminButtonClick={() => setIsPinModalOpen(true)}
         onExitAdmin={() => setIsAdminView(false)}
         onSignOut={() => void handleSignOut()}
@@ -241,10 +316,11 @@ function DtrAppShell() {
         <main className="min-h-[calc(100dvh-3.5rem)] flex items-center justify-center p-6">
           <p className="text-sm text-[#A1A1AA]">Loading LaLuna Terminal...</p>
         </main>
-      ) : !user ? (
+      ) : !isTerminalActive ? (
         <TerminalAuthGate
           now={now}
           onSignIn={handleSignIn}
+          onUseLocalMode={handleEnableLocalMode}
           authError={authError}
         />
       ) : isAdminView ? (
@@ -254,7 +330,11 @@ function DtrAppShell() {
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
         >
-          <AdminPortal ownerId={user.uid} />
+          <AdminPortal
+            ownerId={uid}
+            storageMode={activeStorageMode}
+            onLocalRecordsChange={(updated) => setRecords(updated)}
+          />
         </motion.div>
       ) : (
         <motion.main
@@ -325,6 +405,7 @@ function DtrAppShell() {
           {/* Minimal Break Limits Caption */}
           <footer className="pt-1 text-center text-xs text-[#71717A]">
             Break limits · 1st Break 30 mins · 2nd Break 1 hr · 3rd Break 30 mins
+            {activeStorageMode === 'local' && ' · Local Device Storage'}
           </footer>
         </motion.main>
       )}
