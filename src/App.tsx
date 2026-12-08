@@ -302,8 +302,16 @@ function DtrAppShell() {
     }
   };
 
+  const isLockedViewport = !isAdminView && isTerminalActive;
+
   return (
-    <div className="min-h-[100dvh] flex flex-col bg-[#070708] text-[#FAFAFA]">
+    <div
+      className={`${
+        isLockedViewport
+          ? 'h-[100dvh] max-h-[100dvh] overflow-hidden'
+          : 'min-h-[100dvh]'
+      } flex flex-col bg-[#070708] text-[#FAFAFA]`}
+    >
       <TopBar
         isAdminView={isAdminView}
         isAuthenticated={isTerminalActive}
@@ -311,6 +319,27 @@ function DtrAppShell() {
         onExitAdmin={() => setIsAdminView(false)}
         onSignOut={() => void handleSignOut()}
       />
+
+      {/* Floating Action / Overbreak Toast Notice (zero layout shift) */}
+      <AnimatePresence>
+        {actionNotice && !isAdminView && isTerminalActive && (
+          <motion.div
+            role="status"
+            aria-live="polite"
+            initial={{ opacity: 0, y: -8 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: -8 }}
+            transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
+            className={`fixed top-[calc(env(safe-area-inset-top,0px)+3.5rem)] left-1/2 -translate-x-1/2 z-40 pointer-events-none w-[calc(100%-1.5rem)] max-w-md rounded-full px-4 py-2 text-xs sm:text-[13px] font-semibold text-center border shadow-[0_12px_32px_rgba(0,0,0,0.65)] backdrop-blur-md ${
+              actionNotice.isAlert
+                ? 'bg-[#2A1010]/95 border-[#FF453A]/55 text-[#FF453A]'
+                : 'bg-[#18181B]/95 border-white/[0.15] text-[#F5D061]'
+            }`}
+          >
+            {actionNotice.message}
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       {!authReady ? (
         <main className="flex-1 flex items-center justify-center p-6">
@@ -345,7 +374,7 @@ function DtrAppShell() {
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="w-full max-w-6xl mx-auto flex-1 flex flex-col gap-3 sm:gap-4 px-2.5 sm:px-5 pt-3 pb-2.5 sm:py-5 safe-x safe-bottom"
+          className="w-full max-w-6xl mx-auto flex-1 min-h-0 overflow-hidden flex flex-col gap-[clamp(0.5rem,1.4dvh,1rem)] px-2.5 sm:px-5 pt-[clamp(0.5rem,1.2dvh,1rem)] pb-[max(0.5rem,env(safe-area-inset-bottom,0px))]"
         >
           {/* Main Real-Time Clock Hero with LaLuna Obsidian-Ember Glow */}
           <div className="shrink-0">
@@ -355,41 +384,20 @@ function DtrAppShell() {
             />
           </div>
 
-          {/* Action / Overbreak Toast Notice */}
-          <AnimatePresence>
-            {actionNotice && (
-              <motion.div
-                role="status"
-                aria-live="polite"
-                initial={{ opacity: 0, y: -4 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0, y: -4 }}
-                transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                className={`shrink-0 rounded-full px-5 py-2.5 text-xs sm:text-[13px] font-semibold text-center max-w-md mx-auto border ${
-                  actionNotice.isAlert
-                    ? 'bg-[#FF453A]/15 border-[#FF453A]/45 text-[#FF453A]'
-                    : 'bg-[#18181B] border-white/[0.12] text-[#F5D061]'
-                }`}
-              >
-                {actionNotice.message}
-              </motion.div>
-            )}
-          </AnimatePresence>
-
-          {/* Side-by-Side Staff DTR Tiles — Stretches to Fill Full Screen Height */}
+          {/* Side-by-Side Staff DTR Tiles — Always Fills Exact Remaining Screen Height */}
           {dataLoading && records.length === 0 ? (
-            <div className="flex-1 grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 items-stretch">
+            <div className="flex-1 min-h-0 grid grid-cols-2 gap-2 sm:gap-4 md:gap-5 items-stretch">
               {EMPLOYEES.map((emp) => (
                 <div
                   key={emp}
-                  className="bg-[#111113] rounded-[22px] sm:rounded-[26px] p-5 min-h-[360px] h-full animate-pulse border border-white/[0.08]"
+                  className="bg-[#111113] rounded-[20px] sm:rounded-[24px] p-4 h-full animate-pulse border border-white/[0.08]"
                 />
               ))}
             </div>
           ) : (
             <section
               aria-label="Staff daily time controls"
-              className="flex-1 grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 items-stretch"
+              className="flex-1 min-h-0 grid grid-cols-2 gap-2 sm:gap-4 md:gap-5 items-stretch"
             >
               {EMPLOYEES.map((employee) => (
                 <EmployeeCard
@@ -407,10 +415,10 @@ function DtrAppShell() {
             </section>
           )}
 
-          {/* Minimal Break Limits Caption anchored at bottom */}
-          <footer className="shrink-0 pt-0.5 pb-0.5 text-center text-[11px] sm:text-xs text-[#71717A]">
-            Break limits · 1st Break 30 mins · 2nd Break 1 hr · 3rd Break 30 mins
-            {activeStorageMode === 'local' && ' · Local Device Storage'}
+          {/* Minimal Break Limits Caption anchored at bottom edge */}
+          <footer className="shrink-0 text-center text-[10px] sm:text-xs text-[#71717A] leading-tight truncate">
+            Break limits · 1st 30 mins · 2nd 1 hr · 3rd 30 mins
+            {activeStorageMode === 'local' && ' · Local Storage'}
           </footer>
         </motion.main>
       )}

@@ -30,7 +30,7 @@ export function TerminalAuthGate({
   };
 
   return (
-    <main className="min-h-[calc(100dvh-3.5rem)] flex items-center justify-center p-3.5 sm:p-6 safe-x safe-bottom">
+    <main className="flex-1 flex items-center justify-center p-3 sm:p-6 safe-bottom">
       <div className="w-full max-w-md bg-[#111113] rounded-[26px] overflow-hidden shadow-[0_20px_60px_rgba(0,0,0,0.55)] border border-white/[0.09]">
         {/* LaLuna Ember Clock Header */}
         <div className="relative bg-[radial-gradient(ellipse_at_top_right,_rgba(242,92,5,0.28),_rgba(12,12,14,0.98)_65%)] text-white px-5 py-6 text-center space-y-3 border-b border-white/[0.07]">

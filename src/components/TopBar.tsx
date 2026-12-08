@@ -17,8 +17,8 @@ export function TopBar({
   onSignOut,
 }: TopBarProps) {
   return (
-    <header className="sticky top-0 z-30 shrink-0 safe-top safe-x bg-[#070708]/85 backdrop-blur-xl border-b border-white/[0.08]">
-      <div className="max-w-6xl mx-auto h-14 px-3 sm:px-5 flex items-center justify-between gap-2.5 sm:gap-4">
+    <header className="sticky top-0 z-30 shrink-0 safe-top bg-[#070708]/85 backdrop-blur-xl border-b border-white/[0.08]">
+      <div className="max-w-6xl mx-auto h-12 sm:h-14 px-2.5 sm:px-5 flex items-center justify-between gap-2.5 sm:gap-4">
         {/* Zone 1: Official LaLuna Grill+Cafe Logo */}
         <LaLunaLogo compact />
 
