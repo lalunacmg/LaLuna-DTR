@@ -16,6 +16,7 @@ import {
   type TimeRecord,
 } from '../types/dtr';
 import {
+  adminClearDateRecords,
   adminDeleteRecord,
   adminSaveRecord,
   fetchOwnerRecords,
@@ -40,6 +41,7 @@ import { AdminRecordModal } from './AdminRecordModal';
 import {
   localAdminDeleteRecord,
   localAdminSaveRecord,
+  localClearDateRecords,
   loadLocalRecords,
 } from '../lib/localDtrStore';
 
@@ -68,6 +70,13 @@ export function AdminPortal({
   const [editingRecord, setEditingRecord] = useState<TimeRecord | null>(null);
   const [editorOpen, setEditorOpen] = useState(false);
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+  const [confirmClearToday, setConfirmClearToday] = useState(false);
+  const [clearingToday, setClearingToday] = useState(false);
+
+  const todayCount = useMemo(
+    () => allRecords.filter((rec) => rec.date === getLocalDateString()).length,
+    [allRecords]
+  );
 
   const loadRecords = useCallback(async () => {
     setLoading(true);
@@ -191,6 +200,31 @@ export function AdminPortal({
     showToast('Record deleted.');
   };
 
+  const handleClearToday = async () => {
+    const currentToday = getLocalDateString();
+    setClearingToday(true);
+    try {
+      let cleared = 0;
+      if (storageMode === 'local' || !ownerId) {
+        const result = localClearDateRecords(currentToday);
+        cleared = result.removedCount;
+        setAllRecords(result.records);
+        onLocalRecordsChange?.(result.records);
+      } else {
+        cleared = await adminClearDateRecords(allRecords, currentToday);
+        await loadRecords();
+      }
+      setConfirmClearToday(false);
+      showToast(
+        cleared > 0
+          ? `Cleared ${cleared} log${cleared === 1 ? '' : 's'} for today (${currentToday}).`
+          : `No logs found for today (${currentToday}).`
+      );
+    } finally {
+      setClearingToday(false);
+    }
+  };
+
   return (
     <main className="max-w-5xl mx-auto px-3 sm:px-6 py-5 sm:py-8 safe-x safe-bottom space-y-5">
       {/* Header & Extraction Controls */}
@@ -206,6 +240,38 @@ export function AdminPortal({
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
+            {confirmClearToday ? (
+              <div className="inline-flex items-center gap-1.5">
+                <button
+                  type="button"
+                  disabled={clearingToday}
+                  onClick={() => void handleClearToday()}
+                  className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full bg-[#FF453A] text-xs sm:text-[13px] font-semibold text-white hover:bg-[#FF5B52] disabled:opacity-55 whitespace-nowrap"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                  <span>{clearingToday ? 'Clearing...' : "Confirm Clear Today"}</span>
+                </button>
+                <button
+                  type="button"
+                  disabled={clearingToday}
+                  onClick={() => setConfirmClearToday(false)}
+                  className="min-h-[40px] px-3 py-2 rounded-full bg-white/[0.08] text-xs sm:text-[13px] font-medium text-[#A1A1AA] hover:text-white whitespace-nowrap"
+                >
+                  Cancel
+                </button>
+              </div>
+            ) : (
+              <button
+                type="button"
+                disabled={todayCount === 0}
+                onClick={() => setConfirmClearToday(true)}
+                className="inline-flex items-center justify-center gap-1.5 min-h-[40px] px-4 py-2 rounded-full border border-[#FF453A]/40 bg-[#FF453A]/10 text-xs sm:text-[13px] font-semibold text-[#FF453A] hover:bg-[#FF453A]/20 disabled:opacity-35 disabled:cursor-not-allowed whitespace-nowrap"
+              >
+                <Trash2 className="w-3.5 h-3.5" />
+                <span>Clear Today&apos;s Log{todayCount > 0 ? ` (${todayCount})` : ''}</span>
+              </button>
+            )}
+
             <button
               type="button"
               onClick={() => {

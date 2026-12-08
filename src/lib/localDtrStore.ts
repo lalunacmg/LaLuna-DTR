@@ -164,3 +164,16 @@ export function localAdminDeleteRecord(recordId: string): TimeRecord[] {
   const remaining = loadLocalRecords().filter((r) => r.id !== recordId);
   return persistLocalRecords(remaining);
 }
+
+export function localClearDateRecords(targetDate: string): {
+  records: TimeRecord[];
+  removedCount: number;
+} {
+  const current = loadLocalRecords();
+  const remaining = current.filter((r) => r.date !== targetDate);
+  const removedCount = current.length - remaining.length;
+  return {
+    records: persistLocalRecords(remaining),
+    removedCount,
+  };
+}

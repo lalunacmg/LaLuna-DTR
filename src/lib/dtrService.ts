@@ -275,3 +275,14 @@ export async function adminDeleteRecord(recordId: string): Promise<void> {
     handleFirestoreError(error, OperationType.DELETE, path);
   }
 }
+
+export async function adminClearDateRecords(
+  records: TimeRecord[],
+  targetDate: string
+): Promise<number> {
+  const matching = records.filter((rec) => rec.date === targetDate);
+  for (const rec of matching) {
+    await adminDeleteRecord(rec.id);
+  }
+  return matching.length;
+}
