@@ -79,7 +79,7 @@ export function MainClockBanner({
   return (
     <section
       aria-label="Current real-time clock"
-      className={`relative overflow-hidden rounded-[26px] border px-5 py-6 sm:px-8 sm:py-7 shadow-[0_12px_36px_rgba(0,0,0,0.45)] transition-colors ${
+      className={`relative overflow-hidden rounded-[22px] sm:rounded-[26px] border px-4 py-6 sm:px-8 sm:py-8 shadow-[0_12px_36px_rgba(0,0,0,0.45)] transition-colors ${
         hasActiveOverbreak
           ? 'border-[#FF453A]/45 bg-[radial-gradient(ellipse_at_top_right,_rgba(255,69,58,0.18),_rgba(17,17,19,0.98)_65%)]'
           : 'border-white/[0.09] bg-[radial-gradient(ellipse_at_top_right,_rgba(242,92,5,0.22),_rgba(17,17,19,0.98)_62%)]'
@@ -91,25 +91,25 @@ export function MainClockBanner({
         className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-[#F5D061]/35 to-transparent"
       />
 
-      <div className="flex flex-col items-center text-center space-y-2.5">
-        <p className="text-xs sm:text-sm font-medium tracking-[-0.01em] text-[#A1A1AA]">
+      <div className="flex flex-col items-center text-center space-y-2.5 sm:space-y-3">
+        <p className="text-[13px] sm:text-sm font-medium tracking-[-0.01em] text-[#A1A1AA]">
           {weekday}, {fullDate}
         </p>
 
-        <div className="flex items-baseline justify-center gap-2 sm:gap-2.5">
+        <div className="flex items-baseline justify-center gap-2 sm:gap-3">
           <time
             dateTime={now.toISOString()}
-            className="font-mono tabular-nums text-[2.45rem] sm:text-[3.75rem] font-semibold tracking-[-0.04em] text-white leading-none"
+            className="font-mono tabular-nums text-[2.75rem] sm:text-[4.15rem] font-semibold tracking-[-0.04em] text-white leading-none"
           >
             {hoursMinutesSeconds}
           </time>
-          <span className="font-display text-lg sm:text-2xl font-bold tracking-[-0.02em] text-[#F5D061]">
+          <span className="font-display text-xl sm:text-2xl font-bold tracking-[-0.02em] text-[#F5D061]">
             {period}
           </span>
         </div>
 
         {/* Unboxed live shift status line */}
-        <div className="pt-1.5 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-xs sm:text-sm text-[#A1A1AA]">
+        <div className="pt-1 flex flex-wrap items-center justify-center gap-x-3 gap-y-1 text-[13px] sm:text-sm text-[#A1A1AA]">
           <span className="inline-flex items-center gap-1">
             <span>Jhay</span>
             {jhayStatus.isOverbreak && (

@@ -303,7 +303,7 @@ function DtrAppShell() {
   };
 
   return (
-    <div className="min-h-[100dvh] bg-[#070708] text-[#FAFAFA]">
+    <div className="min-h-[100dvh] flex flex-col bg-[#070708] text-[#FAFAFA]">
       <TopBar
         isAdminView={isAdminView}
         isAuthenticated={isTerminalActive}
@@ -313,22 +313,25 @@ function DtrAppShell() {
       />
 
       {!authReady ? (
-        <main className="min-h-[calc(100dvh-3.5rem)] flex items-center justify-center p-6">
+        <main className="flex-1 flex items-center justify-center p-6">
           <p className="text-sm text-[#A1A1AA]">Loading LaLuna Terminal...</p>
         </main>
       ) : !isTerminalActive ? (
-        <TerminalAuthGate
-          now={now}
-          onSignIn={handleSignIn}
-          onUseLocalMode={handleEnableLocalMode}
-          authError={authError}
-        />
+        <div className="flex-1 flex flex-col">
+          <TerminalAuthGate
+            now={now}
+            onSignIn={handleSignIn}
+            onUseLocalMode={handleEnableLocalMode}
+            authError={authError}
+          />
+        </div>
       ) : isAdminView ? (
         <motion.div
           key="admin-portal"
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
+          className="flex-1"
         >
           <AdminPortal
             ownerId={uid}
@@ -342,13 +345,15 @@ function DtrAppShell() {
           initial={{ opacity: 0, y: 6 }}
           animate={{ opacity: 1, y: 0 }}
           transition={{ duration: 0.18, ease: [0.16, 1, 0.3, 1] }}
-          className="max-w-5xl mx-auto px-2.5 sm:px-6 py-3.5 sm:py-6 safe-x safe-bottom space-y-3.5 sm:space-y-5"
+          className="w-full max-w-6xl mx-auto flex-1 flex flex-col gap-3 sm:gap-4 px-2.5 sm:px-5 pt-3 pb-2.5 sm:py-5 safe-x safe-bottom"
         >
           {/* Main Real-Time Clock Hero with LaLuna Obsidian-Ember Glow */}
-          <MainClockBanner
-            now={now}
-            recordsByEmployee={todayRecordsByEmployee}
-          />
+          <div className="shrink-0">
+            <MainClockBanner
+              now={now}
+              recordsByEmployee={todayRecordsByEmployee}
+            />
+          </div>
 
           {/* Action / Overbreak Toast Notice */}
           <AnimatePresence>
@@ -360,7 +365,7 @@ function DtrAppShell() {
                 animate={{ opacity: 1, y: 0 }}
                 exit={{ opacity: 0, y: -4 }}
                 transition={{ duration: 0.16, ease: [0.16, 1, 0.3, 1] }}
-                className={`rounded-full px-5 py-2.5 text-xs sm:text-[13px] font-semibold text-center max-w-md mx-auto border ${
+                className={`shrink-0 rounded-full px-5 py-2.5 text-xs sm:text-[13px] font-semibold text-center max-w-md mx-auto border ${
                   actionNotice.isAlert
                     ? 'bg-[#FF453A]/15 border-[#FF453A]/45 text-[#FF453A]'
                     : 'bg-[#18181B] border-white/[0.12] text-[#F5D061]'
@@ -371,20 +376,20 @@ function DtrAppShell() {
             )}
           </AnimatePresence>
 
-          {/* Side-by-Side Staff DTR Tiles */}
+          {/* Side-by-Side Staff DTR Tiles — Stretches to Fill Full Screen Height */}
           {dataLoading && records.length === 0 ? (
-            <div className="grid grid-cols-2 gap-3 sm:gap-5">
+            <div className="flex-1 grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 items-stretch">
               {EMPLOYEES.map((emp) => (
                 <div
                   key={emp}
-                  className="bg-[#111113] rounded-[24px] p-5 h-72 animate-pulse border border-white/[0.08]"
+                  className="bg-[#111113] rounded-[22px] sm:rounded-[26px] p-5 min-h-[360px] h-full animate-pulse border border-white/[0.08]"
                 />
               ))}
             </div>
           ) : (
             <section
               aria-label="Staff daily time controls"
-              className="grid grid-cols-2 gap-2.5 sm:gap-5 items-stretch"
+              className="flex-1 grid grid-cols-2 gap-2.5 sm:gap-4 md:gap-5 items-stretch"
             >
               {EMPLOYEES.map((employee) => (
                 <EmployeeCard
@@ -402,8 +407,8 @@ function DtrAppShell() {
             </section>
           )}
 
-          {/* Minimal Break Limits Caption */}
-          <footer className="pt-1 text-center text-xs text-[#71717A]">
+          {/* Minimal Break Limits Caption anchored at bottom */}
+          <footer className="shrink-0 pt-0.5 pb-0.5 text-center text-[11px] sm:text-xs text-[#71717A]">
             Break limits · 1st Break 30 mins · 2nd Break 1 hr · 3rd Break 30 mins
             {activeStorageMode === 'local' && ' · Local Device Storage'}
           </footer>
