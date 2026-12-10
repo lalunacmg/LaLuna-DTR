@@ -3,6 +3,7 @@ import {
   formatMainClock,
   getActiveBreakConfig,
   getOverbreakDetails,
+  isActiveBreakPaused,
 } from '../lib/timeUtils';
 import type { EmployeeName, TimeRecord } from '../types/dtr';
 
@@ -20,12 +21,13 @@ function getEmployeeBannerStatus(
   }
 
   const activeBreak = getActiveBreakConfig(record);
+  const isPaused = isActiveBreakPaused(record);
   const overbreaks = getOverbreakDetails(record, nowMs);
   const activeOverbreak = overbreaks.find((item) => item.isActive);
 
   if (activeOverbreak) {
     return {
-      label: `${activeOverbreak.label} · OVERBREAK (${activeOverbreak.overLabel})`,
+      label: `${activeOverbreak.label}${isPaused ? ' (Paused)' : ''} · OVERBREAK (${activeOverbreak.overLabel})`,
       toneClass: 'text-[#FF453A]',
       isOverbreak: true,
     };
@@ -33,7 +35,7 @@ function getEmployeeBannerStatus(
 
   if (activeBreak) {
     return {
-      label: activeBreak.label,
+      label: isPaused ? `${activeBreak.label} (Paused)` : activeBreak.label,
       toneClass: 'text-[#F5D061]',
       isOverbreak: false,
     };

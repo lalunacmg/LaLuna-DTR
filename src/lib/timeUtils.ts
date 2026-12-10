@@ -110,13 +110,62 @@ export function getActiveBreakConfig(record: TimeRecord | null): BreakConfig | n
   return BREAK_CONFIGS.find((cfg) => cfg.statusValue === record.status) ?? null;
 }
 
+export function isActiveBreakPaused(record: TimeRecord | null): boolean {
+  if (!record) return false;
+  return (
+    getActiveBreakConfig(record) !== null &&
+    typeof record.breakPausedAt === 'number' &&
+    Number.isFinite(record.breakPausedAt)
+  );
+}
+
+/**
+ * Returns the effective break duration in milliseconds for a given break slot,
+ * excluding any paused intervals when the employee returned to work temporarily.
+ */
+export function getBreakEffectiveMs(
+  record: TimeRecord,
+  cfg: BreakConfig,
+  nowMs?: number
+): number {
+  const start = record[cfg.inField];
+  const end = record[cfg.outField];
+  const storedPausedMs =
+    typeof record[cfg.pausedMsField] === 'number' &&
+    Number.isFinite(record[cfg.pausedMsField])
+      ? Math.max(0, record[cfg.pausedMsField]!)
+      : 0;
+
+  if (typeof start === 'number' && typeof end === 'number') {
+    return Math.max(0, end - start - storedPausedMs);
+  }
+
+  if (
+    typeof start === 'number' &&
+    end === null &&
+    record.status === cfg.statusValue
+  ) {
+    if (
+      typeof record.breakPausedAt === 'number' &&
+      Number.isFinite(record.breakPausedAt)
+    ) {
+      return Math.max(0, record.breakPausedAt - start - storedPausedMs);
+    }
+    if (nowMs !== undefined) {
+      return Math.max(0, nowMs - start - storedPausedMs);
+    }
+  }
+
+  return 0;
+}
+
 export function getCompletedBreakMs(record: TimeRecord): number {
   let total = 0;
   for (const cfg of BREAK_CONFIGS) {
     const start = record[cfg.inField];
     const end = record[cfg.outField];
     if (typeof start === 'number' && typeof end === 'number' && end > start) {
-      total += end - start;
+      total += getBreakEffectiveMs(record, cfg);
     }
   }
   return total;
@@ -128,9 +177,13 @@ export function getLiveTotalBreakMs(record: TimeRecord, nowMs: number): number {
     const start = record[cfg.inField];
     const end = record[cfg.outField];
     if (typeof start === 'number' && typeof end === 'number' && end > start) {
-      total += end - start;
-    } else if (typeof start === 'number' && end === null && record.status === cfg.statusValue) {
-      total += Math.max(0, nowMs - start);
+      total += getBreakEffectiveMs(record, cfg);
+    } else if (
+      typeof start === 'number' &&
+      end === null &&
+      record.status === cfg.statusValue
+    ) {
+      total += getBreakEffectiveMs(record, cfg, nowMs);
     }
   }
   return total;
@@ -187,7 +240,7 @@ export function getOverbreakDetails(
     const start = record[cfg.inField];
     const end = record[cfg.outField];
     if (typeof start === 'number' && typeof end === 'number') {
-      const actualMs = Math.max(0, end - start);
+      const actualMs = getBreakEffectiveMs(record, cfg);
       if (actualMs > cfg.limitMs) {
         const overMs = actualMs - cfg.limitMs;
         details.push({
@@ -206,7 +259,7 @@ export function getOverbreakDetails(
       end === null &&
       record.status === cfg.statusValue
     ) {
-      const actualMs = Math.max(0, nowMs - start);
+      const actualMs = getBreakEffectiveMs(record, cfg, nowMs);
       if (actualMs > cfg.limitMs) {
         const overMs = actualMs - cfg.limitMs;
         details.push({

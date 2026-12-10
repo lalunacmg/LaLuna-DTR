@@ -31,6 +31,7 @@ export interface BreakConfig {
   limitText: string;
   inField: 'break1In' | 'break2In' | 'break3In';
   outField: 'break1Out' | 'break2Out' | 'break3Out';
+  pausedMsField: 'break1PausedMs' | 'break2PausedMs' | 'break3PausedMs';
   statusValue: 'on_break_1' | 'on_break_2' | 'on_break_3';
 }
 
@@ -44,6 +45,7 @@ export const BREAK_CONFIGS: readonly BreakConfig[] = [
     limitText: '30 mins',
     inField: 'break1In',
     outField: 'break1Out',
+    pausedMsField: 'break1PausedMs',
     statusValue: 'on_break_1',
   },
   {
@@ -55,6 +57,7 @@ export const BREAK_CONFIGS: readonly BreakConfig[] = [
     limitText: '1 hr',
     inField: 'break2In',
     outField: 'break2Out',
+    pausedMsField: 'break2PausedMs',
     statusValue: 'on_break_2',
   },
   {
@@ -66,6 +69,7 @@ export const BREAK_CONFIGS: readonly BreakConfig[] = [
     limitText: '30 mins',
     inField: 'break3In',
     outField: 'break3Out',
+    pausedMsField: 'break3PausedMs',
     statusValue: 'on_break_3',
   },
 ] as const;
@@ -84,6 +88,10 @@ export interface TimeRecord {
   break2Out: number | null;
   break3In: number | null;
   break3Out: number | null;
+  breakPausedAt?: number | null;
+  break1PausedMs?: number;
+  break2PausedMs?: number;
+  break3PausedMs?: number;
   logoutAt: number | null;
   createdAt?: Timestamp | null;
   updatedAt?: Timestamp | null;

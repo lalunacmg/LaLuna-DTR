@@ -6,6 +6,7 @@ import {
   Coffee,
   LogIn,
   LogOut,
+  Pause,
   Play,
   Square,
 } from 'lucide-react';
@@ -21,11 +22,13 @@ import {
   formatTimerClock,
   formatTimestamp12h,
   getActiveBreakConfig,
+  getBreakEffectiveMs,
   getBreakOverbreakMap,
   getCompletedBreakHours,
   getCompletedWorkHours,
   getLiveWorkMs,
   getOverbreakDetails,
+  isActiveBreakPaused,
 } from '../lib/timeUtils';
 
 interface EmployeeCardProps {
@@ -35,13 +38,16 @@ interface EmployeeCardProps {
   busyAction: string | null;
   onClockIn: (employee: EmployeeName) => Promise<void>;
   onStartBreak: (record: TimeRecord, breakNum: BreakSlotNumber) => Promise<void>;
+  onPauseBreak: (record: TimeRecord, breakNum: BreakSlotNumber) => Promise<void>;
+  onResumeBreak: (record: TimeRecord, breakNum: BreakSlotNumber) => Promise<void>;
   onEndBreak: (record: TimeRecord, breakNum: BreakSlotNumber) => Promise<void>;
   onClockOut: (record: TimeRecord) => Promise<void>;
 }
 
 function getStatusMeta(
   record: TimeRecord | null,
-  isActiveOverbreak: boolean
+  isActiveOverbreak: boolean,
+  isBreakPaused: boolean
 ): {
   label: string;
   toneClass: string;
@@ -50,17 +56,29 @@ function getStatusMeta(
     return { label: 'Not Logged In', toneClass: 'text-[#8E8E93]' };
   }
   if (isActiveOverbreak) {
-    return { label: 'OVERBREAK', toneClass: 'text-[#FF453A]' };
+    return {
+      label: isBreakPaused ? 'OVERBREAK · Paused' : 'OVERBREAK',
+      toneClass: 'text-[#FF453A]',
+    };
   }
   switch (record.status) {
     case 'working':
       return { label: 'On Duty', toneClass: 'text-[#22C55E]' };
     case 'on_break_1':
-      return { label: 'On 1st Break', toneClass: 'text-[#F5D061]' };
+      return {
+        label: isBreakPaused ? '1st Break · Paused' : 'On 1st Break',
+        toneClass: 'text-[#F5D061]',
+      };
     case 'on_break_2':
-      return { label: 'On 2nd Break', toneClass: 'text-[#F5D061]' };
+      return {
+        label: isBreakPaused ? '2nd Break · Paused' : 'On 2nd Break',
+        toneClass: 'text-[#F5D061]',
+      };
     case 'on_break_3':
-      return { label: 'On 3rd Break', toneClass: 'text-[#F5D061]' };
+      return {
+        label: isBreakPaused ? '3rd Break · Paused' : 'On 3rd Break',
+        toneClass: 'text-[#F5D061]',
+      };
     case 'logged_out':
       return { label: 'Shift Completed', toneClass: 'text-[#A1A1AA]' };
   }
@@ -73,6 +91,8 @@ export function EmployeeCard({
   busyAction,
   onClockIn,
   onStartBreak,
+  onPauseBreak,
+  onResumeBreak,
   onEndBreak,
   onClockOut,
 }: EmployeeCardProps) {
@@ -83,6 +103,7 @@ export function EmployeeCard({
   }, [record?.status, record?.id]);
 
   const activeBreak = getActiveBreakConfig(record);
+  const isBreakPaused = isActiveBreakPaused(record);
   const isLoggedIn = record !== null;
   const isLoggedOut = record?.status === 'logged_out';
   const isOnBreak = activeBreak !== null;
@@ -99,7 +120,7 @@ export function EmployeeCard({
   if (record && activeBreak) {
     const startMs = record[activeBreak.inField];
     if (typeof startMs === 'number') {
-      activeBreakElapsedMs = Math.max(0, nowMs - startMs);
+      activeBreakElapsedMs = getBreakEffectiveMs(record, activeBreak, nowMs);
       if (activeBreakElapsedMs > activeBreak.limitMs) {
         isBreakOverLimit = true;
         activeBreakOverMs = activeBreakElapsedMs - activeBreak.limitMs;
@@ -114,7 +135,7 @@ export function EmployeeCard({
     }
   }
 
-  const statusMeta = getStatusMeta(record, isBreakOverLimit);
+  const statusMeta = getStatusMeta(record, isBreakOverLimit, isBreakPaused);
   const overbreakMap = record ? getBreakOverbreakMap(record, nowMs) : {};
   const totalOverbreaks = record ? getOverbreakDetails(record, nowMs).length : 0;
 
@@ -236,15 +257,18 @@ export function EmployeeCard({
               const canStartThisBreak =
                 record.status === 'working' && startMs === null;
 
-              const breakDurationMs = isThisBreakDone
-                ? Math.max(0, endMs - startMs)
-                : isThisBreakActive && typeof startMs === 'number'
-                  ? Math.max(0, nowMs - startMs)
-                  : 0;
+              const breakDurationMs = getBreakEffectiveMs(record, cfg, nowMs);
               const overbreakInfo = overbreakMap[cfg.number];
               const exceededLimit = Boolean(overbreakInfo);
 
               if (isThisBreakActive && activeBreak) {
+                const isPausing =
+                  busyAction === `${employee}:breakPause:${activeBreak.number}`;
+                const isResuming =
+                  busyAction === `${employee}:breakResume:${activeBreak.number}`;
+                const isEnding =
+                  busyAction === `${employee}:breakOut:${activeBreak.number}`;
+
                 return (
                   <div
                     key={cfg.number}
@@ -253,23 +277,29 @@ export function EmployeeCard({
                     <div
                       role="status"
                       aria-live="polite"
-                      className={`rounded-[16px] sm:rounded-[18px] p-[clamp(0.5rem,1.25dvh,0.9rem)] space-y-[clamp(0.3rem,0.85dvh,0.65rem)] border ${
+                      className={`rounded-[16px] sm:rounded-[18px] p-[clamp(0.5rem,1.25dvh,0.9rem)] space-y-[clamp(0.3rem,0.85dvh,0.65rem)] border transition-colors ${
                         isBreakOverLimit
                           ? 'bg-[#FF453A]/[0.12] border-[#FF453A]/45'
-                          : 'bg-[#181614] border-[#F25C05]/35'
+                          : isBreakPaused
+                            ? 'bg-[#1A1812] border-[#F5D061]/45'
+                            : 'bg-[#181614] border-[#F25C05]/35'
                       }`}
                     >
                       <div className="flex items-center justify-between gap-1 text-[clamp(0.68rem,1.4dvh,0.82rem)]">
                         <span className="font-semibold text-white flex items-center gap-1 min-w-0 truncate">
                           {isBreakOverLimit ? (
                             <AlertTriangle className="w-3.5 h-3.5 text-[#FF453A] shrink-0" />
+                          ) : isBreakPaused ? (
+                            <Pause className="w-3.5 h-3.5 text-[#F5D061] shrink-0" />
                           ) : (
                             <Coffee className="w-3.5 h-3.5 text-[#F5D061] shrink-0" />
                           )}
                           <span className="truncate">
                             {isBreakOverLimit
                               ? `${activeBreak.shortLabel} · OVER`
-                              : activeBreak.label}
+                              : isBreakPaused
+                                ? `${activeBreak.shortLabel} · Paused`
+                                : activeBreak.label}
                           </span>
                         </span>
                         <span className="font-mono tabular-nums text-[10px] sm:text-xs text-[#A1A1AA] shrink-0">
@@ -278,15 +308,21 @@ export function EmployeeCard({
                       </div>
 
                       <div className="flex flex-wrap items-baseline justify-between gap-x-2 gap-y-0.5">
-                        <div className="font-mono tabular-nums text-[clamp(1.2rem,2.9dvh,1.95rem)] font-semibold tracking-[-0.03em] text-white leading-none">
+                        <div
+                          className={`font-mono tabular-nums text-[clamp(1.2rem,2.9dvh,1.95rem)] font-semibold tracking-[-0.03em] leading-none ${
+                            isBreakPaused ? 'text-[#F5D061]' : 'text-white'
+                          }`}
+                        >
                           {formatTimerClock(activeBreakElapsedMs)}
                         </div>
                         {isBreakOverLimit ? (
                           <p className="text-[10px] sm:text-xs font-semibold text-[#FF453A] font-mono tabular-nums leading-tight">
-                            +{formatTimerClock(activeBreakOverMs)} over
+                            {isBreakPaused ? 'Paused · ' : ''}+
+                            {formatTimerClock(activeBreakOverMs)} over
                           </p>
                         ) : (
                           <p className="text-[10px] sm:text-xs font-medium text-[#F5D061] font-mono tabular-nums leading-tight">
+                            {isBreakPaused ? 'Paused · ' : ''}
                             {formatTimerClock(activeBreakRemainingMs)} left
                           </p>
                         )}
@@ -296,29 +332,67 @@ export function EmployeeCard({
                       <div className="h-1.5 w-full rounded-full bg-white/[0.1] overflow-hidden">
                         <div
                           className={`h-full rounded-full transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] ${
-                            isBreakOverLimit ? 'bg-[#FF453A]' : 'bg-[#F25C05]'
+                            isBreakOverLimit
+                              ? 'bg-[#FF453A]'
+                              : isBreakPaused
+                                ? 'bg-[#F5D061]'
+                                : 'bg-[#F25C05]'
                           }`}
                           style={{ width: `${activeBreakProgressPct}%` }}
                         />
                       </div>
 
-                      <button
-                        type="button"
-                        disabled={isBusyForEmployee}
-                        onClick={() => void onEndBreak(record, activeBreak.number)}
-                        className={`w-full h-[clamp(36px,4.6dvh,46px)] px-2.5 rounded-full text-white text-[clamp(0.7rem,1.45dvh,0.85rem)] font-semibold active:scale-[0.98] disabled:opacity-55 transition-all flex items-center justify-center gap-1.5 whitespace-nowrap ${
-                          isBreakOverLimit
-                            ? 'bg-[#FF453A] hover:bg-[#FF5B52]'
-                            : 'bg-[#F25C05] hover:bg-[#FF6B1A]'
-                        }`}
-                      >
-                        <Square className="w-3 h-3 fill-current shrink-0" />
-                        <span>
-                          {busyAction === `${employee}:breakOut:${activeBreak.number}`
-                            ? 'Logging...'
-                            : `End ${activeBreak.shortLabel}`}
-                        </span>
-                      </button>
+                      {/* Pause / Resume + End Break Action Row */}
+                      <div className="grid grid-cols-2 gap-1.5">
+                        {isBreakPaused ? (
+                          <button
+                            type="button"
+                            disabled={isBusyForEmployee}
+                            onClick={() =>
+                              void onResumeBreak(record, activeBreak.number)
+                            }
+                            className="h-[clamp(36px,4.6dvh,46px)] px-2 rounded-full bg-[#1EA84C] hover:bg-[#22C55E] text-white text-[clamp(0.68rem,1.4dvh,0.84rem)] font-semibold active:scale-[0.98] disabled:opacity-55 transition-all flex items-center justify-center gap-1 whitespace-nowrap"
+                          >
+                            <Play className="w-3 h-3 fill-current shrink-0" />
+                            <span>{isResuming ? '...' : 'Resume'}</span>
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={isBusyForEmployee}
+                            onClick={() =>
+                              void onPauseBreak(record, activeBreak.number)
+                            }
+                            className="h-[clamp(36px,4.6dvh,46px)] px-2 rounded-full bg-white/[0.09] hover:bg-white/[0.15] border border-[#F5D061]/35 text-[#F5D061] text-[clamp(0.68rem,1.4dvh,0.84rem)] font-semibold active:scale-[0.98] disabled:opacity-55 transition-all flex items-center justify-center gap-1 whitespace-nowrap"
+                          >
+                            <Pause className="w-3 h-3 fill-current shrink-0" />
+                            <span>{isPausing ? '...' : 'Pause'}</span>
+                          </button>
+                        )}
+
+                        <button
+                          type="button"
+                          disabled={isBusyForEmployee}
+                          onClick={() =>
+                            void onEndBreak(record, activeBreak.number)
+                          }
+                          className={`h-[clamp(36px,4.6dvh,46px)] px-2 rounded-full text-white text-[clamp(0.68rem,1.4dvh,0.84rem)] font-semibold active:scale-[0.98] disabled:opacity-55 transition-all flex items-center justify-center gap-1 whitespace-nowrap ${
+                            isBreakOverLimit
+                              ? 'bg-[#FF453A] hover:bg-[#FF5B52]'
+                              : 'bg-[#F25C05] hover:bg-[#FF6B1A]'
+                          }`}
+                        >
+                          <Square className="w-2.5 h-2.5 fill-current shrink-0" />
+                          <span>
+                            {isEnding ? '...' : (
+                              <>
+                                <span className="sm:hidden">End</span>
+                                <span className="hidden sm:inline">End Break</span>
+                              </>
+                            )}
+                          </span>
+                        </button>
+                      </div>
                     </div>
                   </div>
                 );

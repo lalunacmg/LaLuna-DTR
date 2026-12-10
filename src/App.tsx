@@ -23,6 +23,8 @@ import {
   COLLECTION_NAME,
   endEmployeeBreak,
   mapDocToTimeRecord,
+  pauseEmployeeBreak,
+  resumeEmployeeBreak,
   startEmployeeBreak,
 } from './lib/dtrService';
 import {
@@ -30,11 +32,14 @@ import {
   localClockIn,
   localClockOut,
   localEndBreak,
+  localPauseBreak,
+  localResumeBreak,
   localStartBreak,
 } from './lib/localDtrStore';
 import {
   formatOverDuration,
   formatTimestamp12h,
+  getBreakEffectiveMs,
   getLocalDateString,
 } from './lib/timeUtils';
 import { ErrorBoundary } from './components/ErrorBoundary';
@@ -251,6 +256,48 @@ function DtrAppShell() {
     }
   };
 
+  const handlePauseBreak = async (
+    record: TimeRecord,
+    breakNum: BreakSlotNumber
+  ) => {
+    setBusyAction(`${record.employee}:breakPause:${breakNum}`);
+    try {
+      const actualMs = Date.now();
+      if (uid) {
+        await pauseEmployeeBreak(record, actualMs);
+      } else {
+        setRecords(localPauseBreak(record.id, actualMs));
+      }
+      const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
+      flashNotice(
+        `${record.employee} paused ${cfg?.label ?? `Break ${breakNum}`} at ${formatTimestamp12h(actualMs)}`
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleResumeBreak = async (
+    record: TimeRecord,
+    breakNum: BreakSlotNumber
+  ) => {
+    setBusyAction(`${record.employee}:breakResume:${breakNum}`);
+    try {
+      const actualMs = Date.now();
+      if (uid) {
+        await resumeEmployeeBreak(record, breakNum, actualMs);
+      } else {
+        setRecords(localResumeBreak(record.id, breakNum, actualMs));
+      }
+      const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
+      flashNotice(
+        `${record.employee} resumed ${cfg?.label ?? `Break ${breakNum}`} at ${formatTimestamp12h(actualMs)}`
+      );
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
   const handleEndBreak = async (
     record: TimeRecord,
     breakNum: BreakSlotNumber
@@ -266,13 +313,11 @@ function DtrAppShell() {
       }
 
       const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
-      const startMs = cfg ? record[cfg.inField] : null;
-      if (
-        cfg &&
-        typeof startMs === 'number' &&
-        actualEndMs - startMs > cfg.limitMs
-      ) {
-        const overLabel = formatOverDuration(actualEndMs - startMs - cfg.limitMs);
+      const effectiveBreakMs = cfg
+        ? getBreakEffectiveMs(record, cfg, actualEndMs)
+        : 0;
+      if (cfg && effectiveBreakMs > cfg.limitMs) {
+        const overLabel = formatOverDuration(effectiveBreakMs - cfg.limitMs);
         flashNotice(
           `${record.employee} ended ${cfg.label} at ${formatTimestamp12h(actualEndMs)} · OVERBREAK (${overLabel})`,
           true
@@ -408,6 +453,8 @@ function DtrAppShell() {
                   busyAction={busyAction}
                   onClockIn={handleClockIn}
                   onStartBreak={handleStartBreak}
+                  onPauseBreak={handlePauseBreak}
+                  onResumeBreak={handleResumeBreak}
                   onEndBreak={handleEndBreak}
                   onClockOut={handleClockOut}
                 />

@@ -67,6 +67,10 @@ export function localClockIn(
     break2Out: null,
     break3In: null,
     break3Out: null,
+    breakPausedAt: null,
+    break1PausedMs: 0,
+    break2PausedMs: 0,
+    break3PausedMs: 0,
     logoutAt: null,
   };
 
@@ -83,9 +87,51 @@ export function localStartBreak(
 
   const updated: TimeRecord[] = loadLocalRecords().map((r): TimeRecord =>
     r.id === recordId
-      ? { ...r, status: cfg.statusValue, [cfg.inField]: Math.round(nowMs) }
+      ? {
+          ...r,
+          status: cfg.statusValue,
+          [cfg.inField]: Math.round(nowMs),
+          breakPausedAt: null,
+          [cfg.pausedMsField]: 0,
+        }
       : r
   );
+  return persistLocalRecords(updated);
+}
+
+export function localPauseBreak(
+  recordId: string,
+  nowMs: number = Date.now()
+): TimeRecord[] {
+  const updated: TimeRecord[] = loadLocalRecords().map((r): TimeRecord =>
+    r.id === recordId
+      ? {
+          ...r,
+          breakPausedAt: Math.round(nowMs),
+        }
+      : r
+  );
+  return persistLocalRecords(updated);
+}
+
+export function localResumeBreak(
+  recordId: string,
+  breakNum: BreakSlotNumber,
+  nowMs: number = Date.now()
+): TimeRecord[] {
+  const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
+  if (!cfg) return loadLocalRecords();
+
+  const updated: TimeRecord[] = loadLocalRecords().map((r): TimeRecord => {
+    if (r.id !== recordId || typeof r.breakPausedAt !== 'number') return r;
+    const prevPausedMs = Math.max(0, r[cfg.pausedMsField] ?? 0);
+    const addedMs = Math.max(0, Math.round(nowMs) - r.breakPausedAt);
+    return {
+      ...r,
+      breakPausedAt: null,
+      [cfg.pausedMsField]: prevPausedMs + addedMs,
+    };
+  });
   return persistLocalRecords(updated);
 }
 
@@ -97,15 +143,21 @@ export function localEndBreak(
   const cfg = BREAK_CONFIGS.find((b) => b.number === breakNum);
   if (!cfg) return loadLocalRecords();
 
-  const updated: TimeRecord[] = loadLocalRecords().map((r): TimeRecord =>
-    r.id === recordId
-      ? {
-          ...r,
-          status: 'working',
-          [cfg.outField]: Math.round(nowMs),
-        }
-      : r
-  );
+  const updated: TimeRecord[] = loadLocalRecords().map((r): TimeRecord => {
+    if (r.id !== recordId) return r;
+    const prevPausedMs = Math.max(0, r[cfg.pausedMsField] ?? 0);
+    const extraMs =
+      typeof r.breakPausedAt === 'number'
+        ? Math.max(0, Math.round(nowMs) - r.breakPausedAt)
+        : 0;
+    return {
+      ...r,
+      status: 'working',
+      [cfg.outField]: Math.round(nowMs),
+      breakPausedAt: null,
+      [cfg.pausedMsField]: prevPausedMs + extraMs,
+    };
+  });
   return persistLocalRecords(updated);
 }
 
@@ -139,13 +191,19 @@ export function localAdminSaveRecord(
 ): TimeRecord[] {
   const id = existing ? existing.id : makeLocalId(payload.date, payload.employee);
   const day = getWeekdayNameFromDateStr(payload.date);
+  const status = deriveShiftStatus(payload);
+  const isStillOnSameBreak =
+    existing !== null &&
+    existing.status === status &&
+    (status === 'on_break_1' || status === 'on_break_2' || status === 'on_break_3');
+
   const nextRecord: TimeRecord = {
     id,
     ownerId: LOCAL_OWNER_ID,
     date: payload.date,
     day,
     employee: payload.employee,
-    status: deriveShiftStatus(payload),
+    status,
     loginAt: Math.round(payload.loginAt),
     break1In: payload.break1In,
     break1Out: payload.break1Out,
@@ -153,6 +211,10 @@ export function localAdminSaveRecord(
     break2Out: payload.break2Out,
     break3In: payload.break3In,
     break3Out: payload.break3Out,
+    breakPausedAt: isStillOnSameBreak ? (existing.breakPausedAt ?? null) : null,
+    break1PausedMs: existing?.break1PausedMs ?? 0,
+    break2PausedMs: existing?.break2PausedMs ?? 0,
+    break3PausedMs: existing?.break3PausedMs ?? 0,
     logoutAt: payload.logoutAt,
   };
 

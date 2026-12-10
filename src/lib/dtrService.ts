@@ -28,10 +28,17 @@ const VALID_DATE_REGEX = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 const MIN_EPOCH_MS = 1577836800000;
 const MAX_EPOCH_MS = 4102444800000;
 
+const MAX_DURATION_MS = 86_400_000;
+
 function sanitizeEpoch(val: number | null): number | null {
   if (val === null) return null;
   if (!Number.isFinite(val)) return null;
   return Math.min(MAX_EPOCH_MS, Math.max(MIN_EPOCH_MS, Math.round(val)));
+}
+
+function sanitizeDurationMs(val: unknown): number {
+  if (typeof val !== 'number' || !Number.isFinite(val)) return 0;
+  return Math.min(MAX_DURATION_MS, Math.max(0, Math.round(val)));
 }
 
 export function makeRecordId(
@@ -63,6 +70,11 @@ export function mapDocToTimeRecord(id: string, data: DocumentData): TimeRecord {
     break2Out: typeof data.break2Out === 'number' ? data.break2Out : null,
     break3In: typeof data.break3In === 'number' ? data.break3In : null,
     break3Out: typeof data.break3Out === 'number' ? data.break3Out : null,
+    breakPausedAt:
+      typeof data.breakPausedAt === 'number' ? data.breakPausedAt : null,
+    break1PausedMs: sanitizeDurationMs(data.break1PausedMs),
+    break2PausedMs: sanitizeDurationMs(data.break2PausedMs),
+    break3PausedMs: sanitizeDurationMs(data.break3PausedMs),
     logoutAt: typeof data.logoutAt === 'number' ? data.logoutAt : null,
     createdAt: data.createdAt ?? null,
     updatedAt: data.updatedAt ?? null,
@@ -94,6 +106,10 @@ export async function clockInEmployee(
       break2Out: null,
       break3In: null,
       break3Out: null,
+      breakPausedAt: null,
+      break1PausedMs: 0,
+      break2PausedMs: 0,
+      break3PausedMs: 0,
       logoutAt: null,
       createdAt: serverTimestamp(),
       updatedAt: serverTimestamp(),
@@ -118,6 +134,50 @@ export async function startEmployeeBreak(
     await updateDoc(doc(db, COLLECTION_NAME, record.id), {
       status: cfg.statusValue,
       [cfg.inField]: timestampMs,
+      breakPausedAt: null,
+      [cfg.pausedMsField]: 0,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function pauseEmployeeBreak(
+  record: TimeRecord,
+  nowMs: number = Date.now()
+): Promise<void> {
+  const path = `${COLLECTION_NAME}/${record.id}`;
+  const timestampMs = sanitizeEpoch(nowMs) ?? Date.now();
+
+  try {
+    await updateDoc(doc(db, COLLECTION_NAME, record.id), {
+      breakPausedAt: timestampMs,
+      updatedAt: serverTimestamp(),
+    });
+  } catch (error) {
+    handleFirestoreError(error, OperationType.UPDATE, path);
+  }
+}
+
+export async function resumeEmployeeBreak(
+  record: TimeRecord,
+  breakNumber: BreakSlotNumber,
+  nowMs: number = Date.now()
+): Promise<void> {
+  const cfg = BREAK_CONFIGS.find((b) => b.number === breakNumber);
+  if (!cfg || typeof record.breakPausedAt !== 'number') return;
+
+  const path = `${COLLECTION_NAME}/${record.id}`;
+  const timestampMs = sanitizeEpoch(nowMs) ?? Date.now();
+  const prevPausedMs = sanitizeDurationMs(record[cfg.pausedMsField]);
+  const addedPauseMs = Math.max(0, timestampMs - record.breakPausedAt);
+  const nextPausedMs = sanitizeDurationMs(prevPausedMs + addedPauseMs);
+
+  try {
+    await updateDoc(doc(db, COLLECTION_NAME, record.id), {
+      breakPausedAt: null,
+      [cfg.pausedMsField]: nextPausedMs,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -135,11 +195,19 @@ export async function endEmployeeBreak(
 
   const path = `${COLLECTION_NAME}/${record.id}`;
   const timestampMs = sanitizeEpoch(nowMs) ?? Date.now();
+  const prevPausedMs = sanitizeDurationMs(record[cfg.pausedMsField]);
+  const extraPausedMs =
+    typeof record.breakPausedAt === 'number'
+      ? Math.max(0, timestampMs - record.breakPausedAt)
+      : 0;
+  const finalPausedMs = sanitizeDurationMs(prevPausedMs + extraPausedMs);
 
   try {
     await updateDoc(doc(db, COLLECTION_NAME, record.id), {
       status: 'working' satisfies ShiftStatus,
       [cfg.outField]: timestampMs,
+      breakPausedAt: null,
+      [cfg.pausedMsField]: finalPausedMs,
       updatedAt: serverTimestamp(),
     });
   } catch (error) {
@@ -226,6 +294,11 @@ export async function adminSaveRecord(
     throw new Error('A valid Log In time is required.');
   }
 
+  const isStillOnSameBreak =
+    existingRecord !== null &&
+    existingRecord.status === status &&
+    (status === 'on_break_1' || status === 'on_break_2' || status === 'on_break_3');
+
   const sanitized = {
     day,
     status,
@@ -236,6 +309,12 @@ export async function adminSaveRecord(
     break2Out: sanitizeEpoch(payload.break2Out),
     break3In: sanitizeEpoch(payload.break3In),
     break3Out: sanitizeEpoch(payload.break3Out),
+    breakPausedAt: isStillOnSameBreak
+      ? sanitizeEpoch(existingRecord.breakPausedAt ?? null)
+      : null,
+    break1PausedMs: sanitizeDurationMs(existingRecord?.break1PausedMs),
+    break2PausedMs: sanitizeDurationMs(existingRecord?.break2PausedMs),
+    break3PausedMs: sanitizeDurationMs(existingRecord?.break3PausedMs),
     logoutAt: sanitizeEpoch(payload.logoutAt),
   };
 

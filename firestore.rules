@@ -43,6 +43,10 @@ service cloud.firestore {
       return val == null || isValidEpochMs(val);
     }
 
+    function isValidDurationMs(val) {
+      return (val is int || val is float) && val >= 0 && val <= 86400000;
+    }
+
     function isValidTimeRecord(data) {
       return data.keys().hasAll([
         'ownerId', 'date', 'day', 'employee', 'status', 'loginAt',
@@ -52,7 +56,9 @@ service cloud.firestore {
       data.keys().hasOnly([
         'ownerId', 'date', 'day', 'employee', 'status', 'loginAt',
         'break1In', 'break1Out', 'break2In', 'break2Out',
-        'break3In', 'break3Out', 'logoutAt', 'createdAt', 'updatedAt'
+        'break3In', 'break3Out', 'breakPausedAt',
+        'break1PausedMs', 'break2PausedMs', 'break3PausedMs',
+        'logoutAt', 'createdAt', 'updatedAt'
       ]) &&
       data.ownerId is string &&
       data.ownerId.size() >= 1 &&
@@ -80,6 +86,10 @@ service cloud.firestore {
       isValidOptionalEpochMs(data.break2Out) &&
       isValidOptionalEpochMs(data.break3In) &&
       isValidOptionalEpochMs(data.break3Out) &&
+      (!('breakPausedAt' in data) || isValidOptionalEpochMs(data.breakPausedAt)) &&
+      (!('break1PausedMs' in data) || isValidDurationMs(data.break1PausedMs)) &&
+      (!('break2PausedMs' in data) || isValidDurationMs(data.break2PausedMs)) &&
+      (!('break3PausedMs' in data) || isValidDurationMs(data.break3PausedMs)) &&
       isValidOptionalEpochMs(data.logoutAt) &&
       data.createdAt is timestamp &&
       data.updatedAt is timestamp;
@@ -121,7 +131,9 @@ service cloud.firestore {
             incoming().diff(existing()).affectedKeys().hasOnly([
               'day', 'status', 'loginAt',
               'break1In', 'break1Out', 'break2In', 'break2Out',
-              'break3In', 'break3Out', 'logoutAt', 'updatedAt'
+              'break3In', 'break3Out', 'breakPausedAt',
+              'break1PausedMs', 'break2PausedMs', 'break3PausedMs',
+              'logoutAt', 'updatedAt'
             ])
           ) ||
           // Action: Start 1st Break (30 min limit)
@@ -131,16 +143,22 @@ service cloud.firestore {
             existing().break1In == null &&
             incoming().status == 'on_break_1' &&
             incoming().break1In != null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break1In', 'updatedAt'])
+            (!('breakPausedAt' in incoming()) || incoming().breakPausedAt == null) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'break1In', 'breakPausedAt', 'break1PausedMs', 'updatedAt'
+            ])
           ) ||
-          // Action: End 1st Break
+          // Action: End 1st Break (running or paused)
           (
             existing().ownerId == request.auth.uid &&
             existing().status == 'on_break_1' &&
             existing().break1Out == null &&
             incoming().status == 'working' &&
             incoming().break1Out != null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break1Out', 'updatedAt'])
+            (!('breakPausedAt' in incoming()) || incoming().breakPausedAt == null) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'break1Out', 'breakPausedAt', 'break1PausedMs', 'updatedAt'
+            ])
           ) ||
           // Action: Start 2nd Break (1 hr limit)
           (
@@ -149,16 +167,22 @@ service cloud.firestore {
             existing().break2In == null &&
             incoming().status == 'on_break_2' &&
             incoming().break2In != null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break2In', 'updatedAt'])
+            (!('breakPausedAt' in incoming()) || incoming().breakPausedAt == null) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'break2In', 'breakPausedAt', 'break2PausedMs', 'updatedAt'
+            ])
           ) ||
-          // Action: End 2nd Break
+          // Action: End 2nd Break (running or paused)
           (
             existing().ownerId == request.auth.uid &&
             existing().status == 'on_break_2' &&
             existing().break2Out == null &&
             incoming().status == 'working' &&
             incoming().break2Out != null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break2Out', 'updatedAt'])
+            (!('breakPausedAt' in incoming()) || incoming().breakPausedAt == null) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'break2Out', 'breakPausedAt', 'break2PausedMs', 'updatedAt'
+            ])
           ) ||
           // Action: Start 3rd Break (30 min limit)
           (
@@ -167,16 +191,71 @@ service cloud.firestore {
             existing().break3In == null &&
             incoming().status == 'on_break_3' &&
             incoming().break3In != null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break3In', 'updatedAt'])
+            (!('breakPausedAt' in incoming()) || incoming().breakPausedAt == null) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'break3In', 'breakPausedAt', 'break3PausedMs', 'updatedAt'
+            ])
           ) ||
-          // Action: End 3rd Break
+          // Action: End 3rd Break (running or paused)
           (
             existing().ownerId == request.auth.uid &&
             existing().status == 'on_break_3' &&
             existing().break3Out == null &&
             incoming().status == 'working' &&
             incoming().break3Out != null &&
-            incoming().diff(existing()).affectedKeys().hasOnly(['status', 'break3Out', 'updatedAt'])
+            (!('breakPausedAt' in incoming()) || incoming().breakPausedAt == null) &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'status', 'break3Out', 'breakPausedAt', 'break3PausedMs', 'updatedAt'
+            ])
+          ) ||
+          // Action: Pause Active Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status in ['on_break_1', 'on_break_2', 'on_break_3'] &&
+            (!('breakPausedAt' in existing()) || existing().breakPausedAt == null) &&
+            incoming().status == existing().status &&
+            ('breakPausedAt' in incoming()) &&
+            incoming().breakPausedAt != null &&
+            incoming().diff(existing()).affectedKeys().hasOnly(['breakPausedAt', 'updatedAt'])
+          ) ||
+          // Action: Resume 1st Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'on_break_1' &&
+            ('breakPausedAt' in existing()) &&
+            existing().breakPausedAt != null &&
+            incoming().status == 'on_break_1' &&
+            ('breakPausedAt' in incoming()) &&
+            incoming().breakPausedAt == null &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'breakPausedAt', 'break1PausedMs', 'updatedAt'
+            ])
+          ) ||
+          // Action: Resume 2nd Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'on_break_2' &&
+            ('breakPausedAt' in existing()) &&
+            existing().breakPausedAt != null &&
+            incoming().status == 'on_break_2' &&
+            ('breakPausedAt' in incoming()) &&
+            incoming().breakPausedAt == null &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'breakPausedAt', 'break2PausedMs', 'updatedAt'
+            ])
+          ) ||
+          // Action: Resume 3rd Break
+          (
+            existing().ownerId == request.auth.uid &&
+            existing().status == 'on_break_3' &&
+            ('breakPausedAt' in existing()) &&
+            existing().breakPausedAt != null &&
+            incoming().status == 'on_break_3' &&
+            ('breakPausedAt' in incoming()) &&
+            incoming().breakPausedAt == null &&
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'breakPausedAt', 'break3PausedMs', 'updatedAt'
+            ])
           ) ||
           // Action: Daily Log Out (Terminal State Transition)
           (

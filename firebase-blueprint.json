@@ -68,6 +68,22 @@
           "type": "number",
           "description": "3rd Break end timestamp in Unix epoch milliseconds, or null if not finished."
         },
+        "breakPausedAt": {
+          "type": "number",
+          "description": "Timestamp in Unix epoch milliseconds when the currently active break was paused, or null when running."
+        },
+        "break1PausedMs": {
+          "type": "number",
+          "description": "Accumulated paused duration in milliseconds for 1st Break (0 to 86400000)."
+        },
+        "break2PausedMs": {
+          "type": "number",
+          "description": "Accumulated paused duration in milliseconds for 2nd Break (0 to 86400000)."
+        },
+        "break3PausedMs": {
+          "type": "number",
+          "description": "Accumulated paused duration in milliseconds for 3rd Break (0 to 86400000)."
+        },
         "logoutAt": {
           "type": "number",
           "description": "Shift logout timestamp in Unix epoch milliseconds, or null if still on duty."
